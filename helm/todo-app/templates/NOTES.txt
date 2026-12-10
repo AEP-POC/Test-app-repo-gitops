@@ -1,9 +1,0 @@
-This release runs the Test App To-Do console application as a Kubernetes Job.
-It does not expose a network service.
-
-View the Job and its output:
-  kubectl get job {{ include "todo-app.fullname" . }}
-  kubectl logs job/{{ include "todo-app.fullname" . }}
-
-The application reads commands from standard input. Without an attached
-interactive input stream, it exits after printing its menu.

@@ -14,7 +14,6 @@ helm/todo-app/
   Chart.yaml
   values.yaml
   templates/
-    _helpers.tpl
     deployment.yaml
     NOTES.txt
 dev/values.yaml

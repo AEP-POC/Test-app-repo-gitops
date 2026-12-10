@@ -1,5 +1,4 @@
 job:
-  activeDeadlineSeconds: 300
   ttlSecondsAfterFinished: 86400
 
 resources:
