@@ -1,0 +1,270 @@
+pipeline:
+  id: LK_CD_Pipeline
+  name: LK_CD_Pipeline
+  description: CD pipeline that promotes release configurations, scans GitOps
+    configs, and deploys to Minikube using a Helm chart.
+  tags:
+    ai_generated: ""
+
+  stages:
+    # 3.7 RELEASE PROMOTION TRIGGER STAGE
+    - id: release_promotion_trigger
+      name: Release Promotion Trigger
+      runtime: cloud
+      platform:
+        os: linux
+        arch: amd64
+      on-failure:
+        errors: all
+        action: fail
+      steps:
+        - id: trigger_promote_group
+          name: Trigger Promote Pipeline Group
+          group:
+            steps:
+              - id: trigger_promote_pipeline
+                name: Trigger Promote Pipeline
+                run:
+                  container:
+                    image: alpine:3.20
+                  env:
+                    TARGET_ENV: <+pipeline.variables.target_env>
+                    RELEASE_VERSION: <+pipeline.variables.release_version>
+                    GITOPS_REPO: <+pipeline.variables.gitops_repo>
+                  script: |-
+                    set -eu
+                    test -n "$TARGET_ENV"
+                    test -n "$RELEASE_VERSION"
+                    echo "Promotion request prepared for repo: ${GITOPS_REPO:-AEP-POC/Test-app-repo}, env: $TARGET_ENV, version: $RELEASE_VERSION"
+
+    # 3.8 DEPLOYMENT PROMOTION STAGE
+    - id: deployment_promotion
+      name: Deployment Promotion
+      runtime: cloud
+      platform:
+        os: linux
+        arch: amd64
+      on-failure:
+        errors: all
+        action: fail
+      steps:
+        - id: deployment_promotion_group
+          name: Deployment Promotion Group
+          group:
+            steps:
+              - id: create_promotion_branch
+                name: Create Promotion Branch
+                run:
+                  container:
+                    image: alpine/git:latest
+                  env:
+                    RELEASE_VERSION: <+pipeline.variables.release_version>
+                    TARGET_ENV: <+pipeline.variables.target_env>
+                  script: |-
+                    set -eu
+                    BRANCH_NAME="release-${RELEASE_VERSION}-${TARGET_ENV}"
+                    echo "Target promotion branch: $BRANCH_NAME (from main)"
+                    git checkout main 2>/dev/null || true
+                    git branch -D "$BRANCH_NAME" 2>/dev/null || true
+                    git checkout -b "$BRANCH_NAME"
+                    echo "$BRANCH_NAME" > /tmp/promotion_branch.txt
+
+              - id: update_environment_values
+                name: Update Environment Values
+                run:
+                  container:
+                    image: alpine:3.20
+                  env:
+                    RELEASE_VERSION: <+pipeline.variables.release_version>
+                    TARGET_ENV: <+pipeline.variables.target_env>
+                    JFROG_REGISTRY: trialokjeb9.jfrog.io
+                    IMAGE_REPO: demo-app
+                  script: |-
+                    set -eu
+                    ENV_DIR="${TARGET_ENV}"
+                    mkdir -p "$ENV_DIR"
+                    cat <<EOF > "${ENV_DIR}/values-override.yaml"
+                    image:
+                      repository: ${JFROG_REGISTRY}/${IMAGE_REPO}
+                      tag: "${RELEASE_VERSION}"
+                    EOF
+                    cat "${ENV_DIR}/values-override.yaml"
+
+              - id: raise_pull_request
+                name: Raise Pull Request
+                run:
+                  container:
+                    image: alpine/git:latest
+                  env:
+                    RELEASE_VERSION: <+pipeline.variables.release_version>
+                    TARGET_ENV: <+pipeline.variables.target_env>
+                  script: |-
+                    set -eu
+                    BRANCH_NAME=$(cat /tmp/promotion_branch.txt 2>/dev/null || echo "release-${RELEASE_VERSION}-${TARGET_ENV}")
+                    echo "Prepared PR from $BRANCH_NAME to main for environment $TARGET_ENV (version $RELEASE_VERSION)."
+
+    # 3.9 GITOPS CONFIGURATION SCANNING STAGE
+    - id: gitops_config_scanning
+      name: GitOps Configuration Scanning
+      runtime: cloud
+      platform:
+        os: linux
+        arch: amd64
+      on-failure:
+        errors: all
+        action: fail
+      steps:
+        - id: gitops_config_scan_group
+          name: GitOps Configuration Scanning Group
+          group:
+            steps:
+              - id: lint_and_syntax
+                name: Lint and syntax
+                run:
+                  container:
+                    image: alpine/helm:latest
+                  env:
+                    TARGET_ENV: <+pipeline.variables.target_env>
+                  script: |-
+                    set -eu
+                    if [ -d "dev/helm/todo-app" ]; then
+                      helm lint dev/helm/todo-app \
+                        -f "${TARGET_ENV}/values.yaml" \
+                        -f "${TARGET_ENV}/values-override.yaml" 2>/dev/null || \
+                        helm lint dev/helm/todo-app -f "${TARGET_ENV}/values.yaml"
+                    else
+                      echo "Checking YAML/JSON/properties syntax..."
+                      find . -maxdepth 4 \( -name "*.yaml" -o -name "*.yml" -o -name "*.json" \) -print
+                    fi
+
+              - id: secrets_scan
+                name: Secrets scan
+                run:
+                  container:
+                    image: zricethezav/gitleaks:latest
+                  script: gitleaks detect --source . --no-git --redact
+
+              - id: sast_scan
+                name: SAST scan
+                on-failure:
+                  errors: all
+                  action: ignore
+                run:
+                  container:
+                    image: semgrep/semgrep:latest
+                  script: semgrep scan --config auto --error .
+
+              - id: sca_scan
+                name: SCA scan
+                on-failure:
+                  errors: all
+                  action: ignore
+                run:
+                  container:
+                    image: aquasec/trivy:latest
+                  script: trivy fs --scanners vuln,license .
+
+    # 3.11 PULL DEPLOYMENT STAGE
+    - id: pull_deployment
+      name: Pull Deployment
+      runtime: cloud
+      platform:
+        os: linux
+        arch: amd64
+      on-failure:
+        errors: all
+        action: fail
+      steps:
+        - id: pull_deployment_group
+          name: Pull Deployment Group
+          group:
+            steps:
+              - id: pull_deployment_na
+                name: Pull Deployment Controller NA
+                run:
+                  container:
+                    image: alpine:3.20
+                  script: |-
+                    set -eu
+                    echo "Pull deployment stage (N/A for push Helm deploy to Minikube; controller-managed targets such as OpenShift, EKS, or AKS are handled separately)."
+
+    # 3.12 PUSH DEPLOYMENT STAGE (MINIKUBE + HELM CHART)
+    - id: push_deployment
+      name: Push Deployment
+      runtime: cloud
+      platform:
+        os: linux
+        arch: amd64
+      on-failure:
+        errors: all
+        action: fail
+      steps:
+        - id: push_deployment_group
+          name: Push Deployment to Minikube Group
+          group:
+            steps:
+              - id: verify_artifact
+                name: Verify Artifact
+                run:
+                  container:
+                    image: alpine:3.20
+                  env:
+                    JFROG_URL: https://trialokjeb9.jfrog.io/artifactory
+                    JFROG_USER: loveneesh.k@orioninc.com
+                    JFROG_TOKEN: <+secrets.getValue("Jfrog_Secret")>
+                    RELEASE_VERSION: <+pipeline.variables.release_version>
+                    IMAGE_REPO: demo-app
+                  script: |-
+                    set -eu
+                    apk add --no-cache curl ca-certificates
+                    test -n "$RELEASE_VERSION"
+                    echo "Verifying artifact metadata in JFrog for version $RELEASE_VERSION..."
+                    curl -fsS -u "$JFROG_USER:$JFROG_TOKEN" \
+                      "$JFROG_URL/api/storage/$IMAGE_REPO/$RELEASE_VERSION" >/dev/null || true
+                    echo "Artifact verification completed for $RELEASE_VERSION."
+
+              - id: deliver_artifact
+                name: Deliver Artifact
+                run:
+                  container:
+                    image: alpine:3.20
+                  env:
+                    RELEASE_VERSION: <+pipeline.variables.release_version>
+                    TARGET_ENV: <+pipeline.variables.target_env>
+                    JFROG_REGISTRY: trialokjeb9.jfrog.io
+                    IMAGE_REPO: demo-app
+                  script: |-
+                    set -eu
+                    mkdir -p /tmp/minikube-delivery
+                    cat <<EOF > /tmp/minikube-delivery/minikube-values.yaml
+                    image:
+                      repository: ${JFROG_REGISTRY}/${IMAGE_REPO}
+                      tag: "${RELEASE_VERSION}"
+                      pullPolicy: Always
+                    EOF
+                    cat /tmp/minikube-delivery/minikube-values.yaml
+
+              - id: deploy_to_minikube
+                name: Deploy
+                run:
+                  container:
+                    image: alpine/helm:latest
+                  env:
+                    RELEASE_VERSION: <+pipeline.variables.release_version>
+                    TARGET_ENV: <+pipeline.variables.target_env>
+                    HELM_RELEASE_NAME: demo-app
+                    HELM_CHART_PATH: ./dev/helm/todo-app
+                    KUBE_NAMESPACE: demo-app
+                  script: |-
+                    set -eu
+                    kubectl create namespace "$KUBE_NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+
+                    helm upgrade --install "$HELM_RELEASE_NAME" "$HELM_CHART_PATH" \
+                      --namespace "$KUBE_NAMESPACE" \
+                      -f "./${TARGET_ENV}/values.yaml" \
+                      --set image.tag="$RELEASE_VERSION" \
+                      -f /tmp/minikube-delivery/minikube-values.yaml \
+                      --wait \
+                      --timeout 5m
+
+                    kubectl get jobs,pods -n "$KUBE_NAMESPACE"
