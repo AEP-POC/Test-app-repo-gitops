@@ -94,7 +94,8 @@ pipeline:
                       rm -rf /tmp/gitops-repo
 
                       if [ -n "$CLEAN_TOKEN" ]; then
-                        git -c "http.extraHeader=Authorization: Bearer ${CLEAN_TOKEN}" clone --depth 1 "$REPO_URL" /tmp/gitops-repo
+                        B64_AUTH="$(printf 'x-access-token:%s' "$CLEAN_TOKEN" | base64 | tr -d '\r\n')"
+                        git -c "http.extraHeader=Authorization: Basic ${B64_AUTH}" clone --depth 1 "$REPO_URL" /tmp/gitops-repo
                       else
                         git clone --depth 1 "$REPO_URL" /tmp/gitops-repo
                       fi
@@ -210,7 +211,8 @@ pipeline:
                       rm -rf /tmp/gitops-promo
 
                       if [ -n "$CLEAN_TOKEN" ]; then
-                        git -c "http.extraHeader=Authorization: Bearer ${CLEAN_TOKEN}" clone "$REPO_URL" /tmp/gitops-promo
+                        B64_AUTH="$(printf 'x-access-token:%s' "$CLEAN_TOKEN" | base64 | tr -d '\r\n')"
+                        git -c "http.extraHeader=Authorization: Basic ${B64_AUTH}" clone "$REPO_URL" /tmp/gitops-promo
                       else
                         git clone "$REPO_URL" /tmp/gitops-promo
                       fi
@@ -336,7 +338,8 @@ pipeline:
                       rm -rf /tmp/gitops-deploy
 
                       if [ -n "$CLEAN_TOKEN" ]; then
-                        git -c "http.extraHeader=Authorization: Bearer ${CLEAN_TOKEN}" clone --depth 1 "$REPO_URL" /tmp/gitops-deploy
+                        B64_AUTH="$(printf 'x-access-token:%s' "$CLEAN_TOKEN" | base64 | tr -d '\r\n')"
+                        git -c "http.extraHeader=Authorization: Basic ${B64_AUTH}" clone --depth 1 "$REPO_URL" /tmp/gitops-deploy
                       else
                         git clone --depth 1 "$REPO_URL" /tmp/gitops-deploy
                       fi
