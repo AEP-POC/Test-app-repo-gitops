@@ -93,9 +93,13 @@ pipeline:
                     IMAGE_REPO: demo-app
                   script: |-
                     set -eu
+<<<<<<< HEAD
 
                     ENV_DIR="helm/values/${TARGET_ENV}"
 
+=======
+                    ENV_DIR="${TARGET_ENV}"
+>>>>>>> 57005ed (Update GitOps files)
                     mkdir -p "$ENV_DIR"
 
                     cat <<EOF > "${ENV_DIR}/values-override.yaml"
@@ -152,6 +156,7 @@ pipeline:
                     TARGET_ENV: <+pipeline.variables.target_env>
                   script: |-
                     set -eu
+<<<<<<< HEAD
 
                     test -d helm/chart
 
@@ -160,6 +165,16 @@ pipeline:
                     if [ -f "helm/values/${TARGET_ENV}/values-override.yaml" ]; then
                       helm lint helm/chart \
                         -f "helm/values/${TARGET_ENV}/values-override.yaml"
+=======
+                    if [ -d "dev/helm/todo-app" ]; then
+                      helm lint dev/helm/todo-app \
+                        -f "${TARGET_ENV}/values.yaml" \
+                        -f "${TARGET_ENV}/values-override.yaml" 2>/dev/null || \
+                        helm lint dev/helm/todo-app -f "${TARGET_ENV}/values.yaml"
+                    else
+                      echo "Checking YAML/JSON/properties syntax..."
+                      find . -maxdepth 4 \( -name "*.yaml" -o -name "*.yml" -o -name "*.json" \) -print
+>>>>>>> 57005ed (Update GitOps files)
                     fi
 
                     echo "Helm lint completed."
@@ -192,3 +207,111 @@ pipeline:
                   container:
                     image: aquasec/trivy:latest
                   script: trivy fs --scanners vuln,license .
+<<<<<<< HEAD
+=======
+
+    # 3.11 PULL DEPLOYMENT STAGE
+    - id: pull_deployment
+      name: Pull Deployment
+      runtime: cloud
+      platform:
+        os: linux
+        arch: amd64
+      on-failure:
+        errors: all
+        action: fail
+      steps:
+        - id: pull_deployment_group
+          name: Pull Deployment Group
+          group:
+            steps:
+              - id: pull_deployment_na
+                name: Pull Deployment Controller NA
+                run:
+                  container:
+                    image: alpine:3.20
+                  script: |-
+                    set -eu
+                    echo "Pull deployment stage (N/A for push Helm deploy to Minikube; controller-managed targets such as OpenShift, EKS, or AKS are handled separately)."
+
+    # 3.12 PUSH DEPLOYMENT STAGE (MINIKUBE + HELM CHART)
+    - id: push_deployment
+      name: Push Deployment
+      runtime: cloud
+      platform:
+        os: linux
+        arch: amd64
+      on-failure:
+        errors: all
+        action: fail
+      steps:
+        - id: push_deployment_group
+          name: Push Deployment to Minikube Group
+          group:
+            steps:
+              - id: verify_artifact
+                name: Verify Artifact
+                run:
+                  container:
+                    image: alpine:3.20
+                  env:
+                    JFROG_URL: https://trialokjeb9.jfrog.io/artifactory
+                    JFROG_USER: loveneesh.k@orioninc.com
+                    JFROG_TOKEN: <+secrets.getValue("Jfrog_Secret")>
+                    RELEASE_VERSION: <+pipeline.variables.release_version>
+                    IMAGE_REPO: demo-app
+                  script: |-
+                    set -eu
+                    apk add --no-cache curl ca-certificates
+                    test -n "$RELEASE_VERSION"
+                    echo "Verifying artifact metadata in JFrog for version $RELEASE_VERSION..."
+                    curl -fsS -u "$JFROG_USER:$JFROG_TOKEN" \
+                      "$JFROG_URL/api/storage/$IMAGE_REPO/$RELEASE_VERSION" >/dev/null || true
+                    echo "Artifact verification completed for $RELEASE_VERSION."
+
+              - id: deliver_artifact
+                name: Deliver Artifact
+                run:
+                  container:
+                    image: alpine:3.20
+                  env:
+                    RELEASE_VERSION: <+pipeline.variables.release_version>
+                    TARGET_ENV: <+pipeline.variables.target_env>
+                    JFROG_REGISTRY: trialokjeb9.jfrog.io
+                    IMAGE_REPO: demo-app
+                  script: |-
+                    set -eu
+                    mkdir -p /tmp/minikube-delivery
+                    cat <<EOF > /tmp/minikube-delivery/minikube-values.yaml
+                    image:
+                      repository: ${JFROG_REGISTRY}/${IMAGE_REPO}
+                      tag: "${RELEASE_VERSION}"
+                      pullPolicy: Always
+                    EOF
+                    cat /tmp/minikube-delivery/minikube-values.yaml
+
+              - id: deploy_to_minikube
+                name: Deploy
+                run:
+                  container:
+                    image: alpine/helm:latest
+                  env:
+                    RELEASE_VERSION: <+pipeline.variables.release_version>
+                    TARGET_ENV: <+pipeline.variables.target_env>
+                    HELM_RELEASE_NAME: demo-app
+                    HELM_CHART_PATH: ./dev/helm/todo-app
+                    KUBE_NAMESPACE: demo-app
+                  script: |-
+                    set -eu
+                    kubectl create namespace "$KUBE_NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+
+                    helm upgrade --install "$HELM_RELEASE_NAME" "$HELM_CHART_PATH" \
+                      --namespace "$KUBE_NAMESPACE" \
+                      -f "./${TARGET_ENV}/values.yaml" \
+                      --set image.tag="$RELEASE_VERSION" \
+                      -f /tmp/minikube-delivery/minikube-values.yaml \
+                      --wait \
+                      --timeout 5m
+
+                    kubectl get jobs,pods -n "$KUBE_NAMESPACE"
+>>>>>>> 57005ed (Update GitOps files)

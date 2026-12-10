@@ -10,13 +10,14 @@ therefore creates a Kubernetes `Job` only; it does not create a `Deployment`,
 ## Repository layout
 
 ```text
-helm/todo-app/
-  Chart.yaml
+dev/
   values.yaml
-  templates/
-    deployment.yaml
-    NOTES.txt
-dev/values.yaml
+  helm/todo-app/
+    Chart.yaml
+    .helmignore
+    values.yaml
+    templates/
+      deployment.yaml
 test/values.yaml
 stage/values.yaml
 prod/values.yaml
@@ -27,8 +28,8 @@ prod/values.yaml
 Run these commands from the repository root:
 
 ```shell
-helm lint ./helm/todo-app
-helm template todo-app ./helm/todo-app \
+helm lint ./dev/helm/todo-app
+helm template todo-app ./dev/helm/todo-app \
   --namespace todo-app \
   -f prod/values.yaml \
   --set image.repository=registry.example.com/team/test-app \
@@ -42,7 +43,7 @@ use an immutable image digest; do not promote a mutable `latest` tag.
 ## Deploy
 
 ```shell
-helm upgrade --install todo-app ./helm/todo-app \
+helm upgrade --install todo-app ./dev/helm/todo-app \
   --namespace todo-app \
   --create-namespace \
   -f prod/values.yaml \
