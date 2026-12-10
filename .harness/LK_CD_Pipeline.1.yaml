@@ -94,12 +94,11 @@ pipeline:
                       rm -rf /tmp/gitops-repo
 
                       if [ -n "$CLEAN_TOKEN" ]; then
-                        B64_AUTH="$(printf 'x-access-token:%s' "$CLEAN_TOKEN" | base64 | tr -d '\r\n')"
-                        git -c "http.extraHeader=Authorization: Basic ${B64_AUTH}" clone --depth 1 "$REPO_URL" /tmp/gitops-repo
-                      else
-                        git clone --depth 1 "$REPO_URL" /tmp/gitops-repo
+                        git config --global --unset-all "url.https://x-access-token:${CLEAN_TOKEN}@github.com/.insteadOf" 2>/dev/null || true
+                        git config --global "url.https://x-access-token:${CLEAN_TOKEN}@github.com/.insteadOf" "https://github.com/"
                       fi
 
+                      git clone --depth 1 "$REPO_URL" /tmp/gitops-repo
                       cp -rn /tmp/gitops-repo/. . 2>/dev/null || true
                     }
 
@@ -211,20 +210,18 @@ pipeline:
                       rm -rf /tmp/gitops-promo
 
                       if [ -n "$CLEAN_TOKEN" ]; then
-                        B64_AUTH="$(printf 'x-access-token:%s' "$CLEAN_TOKEN" | base64 | tr -d '\r\n')"
-                        git -c "http.extraHeader=Authorization: Basic ${B64_AUTH}" clone "$REPO_URL" /tmp/gitops-promo
-                      else
-                        git clone "$REPO_URL" /tmp/gitops-promo
+                        git config --global --unset-all "url.https://x-access-token:${CLEAN_TOKEN}@github.com/.insteadOf" 2>/dev/null || true
+                        git config --global "url.https://x-access-token:${CLEAN_TOKEN}@github.com/.insteadOf" "https://github.com/"
                       fi
 
+                      git clone "$REPO_URL" /tmp/gitops-promo
                       cp -rn /tmp/gitops-promo/. . 2>/dev/null || true
                     fi
 
                     echo "Preparing promotion branch: $BRANCH_NAME"
 
                     git checkout main 2>/dev/null || true
-                    git branch -D "$BRANCH_NAME" 2>/dev/null || true
-                    git checkout -b "$BRANCH_NAME"
+                    git checkout -B "$BRANCH_NAME"
 
                     echo "Promotion branch prepared."
 
@@ -338,12 +335,11 @@ pipeline:
                       rm -rf /tmp/gitops-deploy
 
                       if [ -n "$CLEAN_TOKEN" ]; then
-                        B64_AUTH="$(printf 'x-access-token:%s' "$CLEAN_TOKEN" | base64 | tr -d '\r\n')"
-                        git -c "http.extraHeader=Authorization: Basic ${B64_AUTH}" clone --depth 1 "$REPO_URL" /tmp/gitops-deploy
-                      else
-                        git clone --depth 1 "$REPO_URL" /tmp/gitops-deploy
+                        git config --global --unset-all "url.https://x-access-token:${CLEAN_TOKEN}@github.com/.insteadOf" 2>/dev/null || true
+                        git config --global "url.https://x-access-token:${CLEAN_TOKEN}@github.com/.insteadOf" "https://github.com/"
                       fi
 
+                      git clone --depth 1 "$REPO_URL" /tmp/gitops-deploy
                       cp -rn /tmp/gitops-deploy/. . 2>/dev/null || true
                     fi
 
