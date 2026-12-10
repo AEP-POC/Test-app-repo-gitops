@@ -74,24 +74,41 @@ pipeline:
                     set -eu
 
                     TARGET_ENV="${TARGET_ENV:-dev}"
+                    echo "Working directory: $(pwd)"
 
-                    if [ -d "helm/chart" ]; then
-                      CHART_DIR="helm/chart"
-                    elif [ -f "Chart.yaml" ]; then
-                      CHART_DIR="."
-                    else
-                      echo "No Helm chart found in helm/chart or repository root."
+                    CHART_YAML=""
+                    for path in \
+                      "${TARGET_ENV}/Chart.yaml" \
+                      "dev/Chart.yaml" \
+                      "helm/chart/Chart.yaml" \
+                      "Chart.yaml"
+                    do
+                      if [ -f "$path" ]; then
+                        CHART_YAML="$path"
+                        break
+                      fi
+                    done
+
+                    if [ -z "$CHART_YAML" ]; then
+                      CHART_YAML="$(find . -maxdepth 4 -name 'Chart.yaml' 2>/dev/null | head -n 1 || true)"
+                    fi
+
+                    if [ -z "$CHART_YAML" ]; then
+                      echo "ERROR: Chart.yaml not found in $(pwd):"
+                      ls -la
                       exit 1
                     fi
 
+                    CHART_DIR="$(dirname "$CHART_YAML")"
+                    echo "Linting Helm chart at: $CHART_DIR"
                     helm lint "$CHART_DIR"
 
                     if [ -f "${TARGET_ENV}/values-override.yaml" ]; then
-                      helm lint "$CHART_DIR" \
-                        -f "${TARGET_ENV}/values-override.yaml"
+                      echo "Linting with override: ${TARGET_ENV}/values-override.yaml"
+                      helm lint "$CHART_DIR" -f "${TARGET_ENV}/values-override.yaml"
                     elif [ -f "helm/values/${TARGET_ENV}/values-override.yaml" ]; then
-                      helm lint "$CHART_DIR" \
-                        -f "helm/values/${TARGET_ENV}/values-override.yaml"
+                      echo "Linting with override: helm/values/${TARGET_ENV}/values-override.yaml"
+                      helm lint "$CHART_DIR" -f "helm/values/${TARGET_ENV}/values-override.yaml"
                     fi
 
                     echo "Helm lint completed."
@@ -260,14 +277,29 @@ pipeline:
                     IMAGE_REPO="${IMAGE_REPO:-demo-app}"
                     RELEASE_NAME="demo-app-${TARGET_ENV}"
 
-                    if [ -d "helm/chart" ]; then
-                      CHART_DIR="helm/chart"
-                    elif [ -f "Chart.yaml" ]; then
-                      CHART_DIR="."
-                    else
-                      echo "No Helm chart found in helm/chart or repository root."
+                    CHART_YAML=""
+                    for path in \
+                      "${TARGET_ENV}/Chart.yaml" \
+                      "dev/Chart.yaml" \
+                      "helm/chart/Chart.yaml" \
+                      "Chart.yaml"
+                    do
+                      if [ -f "$path" ]; then
+                        CHART_YAML="$path"
+                        break
+                      fi
+                    done
+
+                    if [ -z "$CHART_YAML" ]; then
+                      CHART_YAML="$(find . -maxdepth 4 -name 'Chart.yaml' 2>/dev/null | head -n 1 || true)"
+                    fi
+
+                    if [ -z "$CHART_YAML" ]; then
+                      echo "ERROR: Chart.yaml not found."
                       exit 1
                     fi
+
+                    CHART_DIR="$(dirname "$CHART_YAML")"
 
                     VALUES_FILE=""
                     if [ -f "${TARGET_ENV}/values-override.yaml" ]; then
@@ -288,7 +320,8 @@ pipeline:
 
                     if ! command -v kubectl >/dev/null 2>&1; then
                       apk add --no-cache curl ca-certificates
-                      curl -fsSL "https://dl.k8s.io/release/$(curl -fsSL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" -o /usr/local/bin/kubectl
+                      KUBECTL_VER="$(curl -fsSL https://dl.k8s.io/release/stable.txt)"
+                      curl -fsSL "https://dl.k8s.io/release/${KUBECTL_VER}/bin/linux/amd64/kubectl" -o /usr/local/bin/kubectl
                       chmod +x /usr/local/bin/kubectl
                     fi
 
