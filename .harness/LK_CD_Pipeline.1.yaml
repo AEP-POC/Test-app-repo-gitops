@@ -57,6 +57,63 @@ pipeline:
                     echo "Environment: $TARGET_ENV"
                     echo "Release Version: $RELEASE_VERSION"
 
+        # GITOPS CONFIGURATION SCANNING GROUP (BETWEEN TRIGGER AND DEPLOYMENT PROMOTION)
+        - id: gitops_config_scan_group
+          name: GitOps Configuration Scanning Group
+          group:
+            steps:
+              - id: lint_and_syntax
+                name: Lint and Syntax
+                run:
+                  container:
+                    image: alpine/helm:latest
+                  env:
+                    TARGET_ENV: <+pipeline.variables.target_env>
+                  script: |-
+                    set -eu
+
+                    : "${TARGET_ENV:?TARGET_ENV is not set}"
+
+                    test -d helm/chart
+
+                    helm lint helm/chart
+
+                    if [ -f "helm/values/${TARGET_ENV}/values-override.yaml" ]; then
+                      helm lint helm/chart \
+                        -f "helm/values/${TARGET_ENV}/values-override.yaml"
+                    fi
+
+                    echo "Helm lint completed."
+
+              - id: secrets_scan
+                name: Secrets Scan
+                run:
+                  container:
+                    image: zricethezav/gitleaks:latest
+                  script: |-
+                    set -eu
+                    gitleaks detect --source . --no-git --redact
+
+              - id: sast_scan
+                name: SAST Scan
+                on-failure:
+                  errors: all
+                  action: ignore
+                run:
+                  container:
+                    image: semgrep/semgrep:latest
+                  script: semgrep scan --config auto --error .
+
+              - id: sca_scan
+                name: SCA Scan
+                on-failure:
+                  errors: all
+                  action: ignore
+                run:
+                  container:
+                    image: aquasec/trivy:latest
+                  script: trivy fs --scanners vuln,license .
+
     # 3.8 DEPLOYMENT PROMOTION STAGE
     - id: deployment_promotion
       name: Deployment Promotion
@@ -147,70 +204,3 @@ pipeline:
                     echo "Target: main"
                     echo "Environment: $TARGET_ENV"
                     echo "Actual PR creation requires Git provider API integration."
-
-    # 3.9 GITOPS CONFIGURATION SCANNING STAGE
-    - id: gitops_config_scanning
-      name: GitOps Configuration Scanning
-      runtime: cloud
-      platform:
-        os: linux
-        arch: amd64
-      on-failure:
-        errors: all
-        action: fail
-      steps:
-        - id: gitops_config_scan_group
-          name: GitOps Configuration Scanning Group
-          group:
-            steps:
-              - id: lint_and_syntax
-                name: Lint and Syntax
-                run:
-                  container:
-                    image: alpine/helm:latest
-                  env:
-                    TARGET_ENV: <+pipeline.variables.target_env>
-                  script: |-
-                    set -eu
-
-                    : "${TARGET_ENV:?TARGET_ENV is not set}"
-
-                    test -d helm/chart
-
-                    helm lint helm/chart
-
-                    if [ -f "helm/values/${TARGET_ENV}/values-override.yaml" ]; then
-                      helm lint helm/chart \
-                        -f "helm/values/${TARGET_ENV}/values-override.yaml"
-                    fi
-
-                    echo "Helm lint completed."
-
-              - id: secrets_scan
-                name: Secrets Scan
-                run:
-                  container:
-                    image: zricethezav/gitleaks:latest
-                  script: |-
-                    set -eu
-                    gitleaks detect --source . --no-git --redact
-
-              - id: sast_scan
-                name: SAST Scan
-                on-failure:
-                  errors: all
-                  action: ignore
-                run:
-                  container:
-                    image: semgrep/semgrep:latest
-                  script: semgrep scan --config auto --error .
-
-              - id: sca_scan
-                name: SCA Scan
-                on-failure:
-                  errors: all
-                  action: ignore
-                run:
-                  container:
-                    image: aquasec/trivy:latest
-                  script: trivy fs --scanners vuln,license .
