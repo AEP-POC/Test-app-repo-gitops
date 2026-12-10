@@ -15,7 +15,7 @@ helm/todo-app/
   values.yaml
   templates/
     _helpers.tpl
-    job.yaml
+    deployment.yaml
     NOTES.txt
 dev/values.yaml
 test/values.yaml
