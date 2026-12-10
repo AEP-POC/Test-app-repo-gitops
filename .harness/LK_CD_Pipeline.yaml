@@ -2,7 +2,7 @@
 pipeline:
   id: LK_CD_Pipeline
   name: LK_CD_Pipeline
-  description: CD pipeline that promotes release configurations, scans GitOps configs, and deploys to Minikube using Helm.
+  description: CD pipeline that promotes release configurations, scans GitOps configurations, verifies and delivers artifacts, and deploys applications to Minikube using Helm.
   tags:
     ai_generated: ""
 
@@ -34,10 +34,14 @@ pipeline:
                     GITOPS_REPO: <+pipeline.variables.gitops_repo>
                   script: |-
                     set -eu
+
                     test -n "$TARGET_ENV"
                     test -n "$RELEASE_VERSION"
 
-                    echo "Promotion request prepared for repo: ${GITOPS_REPO:-AEP-POC/Test-app-repo}, env: $TARGET_ENV, version: $RELEASE_VERSION"
+                    echo "Release promotion request prepared."
+                    echo "Repository: ${GITOPS_REPO:-AEP-POC/Test-app-repo}"
+                    echo "Environment: $TARGET_ENV"
+                    echo "Release Version: $RELEASE_VERSION"
 
     # 3.8 DEPLOYMENT PROMOTION STAGE
     - id: deployment_promotion
@@ -54,6 +58,7 @@ pipeline:
           name: Deployment Promotion Group
           group:
             steps:
+
               - id: create_promotion_branch
                 name: Create Promotion Branch
                 run:
@@ -64,14 +69,16 @@ pipeline:
                     TARGET_ENV: <+pipeline.variables.target_env>
                   script: |-
                     set -eu
+
                     BRANCH_NAME="release-${RELEASE_VERSION}-${TARGET_ENV}"
-                    echo "Target promotion branch: $BRANCH_NAME (from main)"
+
+                    echo "Preparing promotion branch: $BRANCH_NAME"
 
                     git checkout main 2>/dev/null || true
                     git branch -D "$BRANCH_NAME" 2>/dev/null || true
                     git checkout -b "$BRANCH_NAME"
 
-                    echo "Promotion branch prepared: $BRANCH_NAME"
+                    echo "Promotion branch prepared."
 
               - id: update_environment_values
                 name: Update Environment Values
@@ -87,14 +94,17 @@ pipeline:
                     set -eu
 
                     ENV_DIR="helm/values/${TARGET_ENV}"
+
                     mkdir -p "$ENV_DIR"
 
                     cat <<EOF > "${ENV_DIR}/values-override.yaml"
                     image:
                       repository: ${JFROG_REGISTRY}/${IMAGE_REPO}
                       tag: "${RELEASE_VERSION}"
+                      pullPolicy: Always
                     EOF
 
+                    echo "Environment values updated:"
                     cat "${ENV_DIR}/values-override.yaml"
 
               - id: raise_pull_request
@@ -110,7 +120,10 @@ pipeline:
 
                     BRANCH_NAME="release-${RELEASE_VERSION}-${TARGET_ENV}"
 
-                    echo "Prepared PR from $BRANCH_NAME to main for environment $TARGET_ENV (version $RELEASE_VERSION)."
+                    echo "Promotion PR preparation completed."
+                    echo "Source: $BRANCH_NAME"
+                    echo "Target: main"
+                    echo "Environment: $TARGET_ENV"
                     echo "Actual PR creation requires Git provider API integration."
 
     # 3.9 GITOPS CONFIGURATION SCANNING STAGE
@@ -128,8 +141,9 @@ pipeline:
           name: GitOps Configuration Scanning Group
           group:
             steps:
+
               - id: lint_and_syntax
-                name: Lint and syntax
+                name: Lint and Syntax
                 run:
                   container:
                     image: alpine/helm:latest
@@ -138,22 +152,28 @@ pipeline:
                   script: |-
                     set -eu
 
-                    if [ -d "helm/chart" ]; then
-                      helm lint helm/chart
-                    else
-                      echo "Helm chart directory not found."
-                      exit 1
+                    test -d helm/chart
+
+                    helm lint helm/chart
+
+                    if [ -f "helm/values/${TARGET_ENV}/values-override.yaml" ]; then
+                      helm lint helm/chart \
+                        -f "helm/values/${TARGET_ENV}/values-override.yaml"
                     fi
 
+                    echo "Helm lint completed."
+
               - id: secrets_scan
-                name: Secrets scan
+                name: Secrets Scan
                 run:
                   container:
                     image: zricethezav/gitleaks:latest
-                  script: gitleaks detect --source . --no-git --redact
+                  script: |-
+                    set -eu
+                    gitleaks detect --source . --no-git --redact
 
               - id: sast_scan
-                name: SAST scan
+                name: SAST Scan
                 on-failure:
                   errors: all
                   action: ignore
@@ -163,7 +183,7 @@ pipeline:
                   script: semgrep scan --config auto --error .
 
               - id: sca_scan
-                name: SCA scan
+                name: SCA Scan
                 on-failure:
                   errors: all
                   action: ignore
@@ -182,13 +202,14 @@ pipeline:
       on-failure:
         errors: all
         action: fail
+
       steps:
         - id: push_deployment_group
           name: Push Deployment to Minikube Group
           group:
             steps:
 
-              # VERIFY JFROG ARTIFACT
+              # STEP 1: VERIFY ARTIFACT
               - id: verify_artifact
                 name: Verify Artifact
                 run:
@@ -200,25 +221,79 @@ pipeline:
                     JFROG_TOKEN: <+secrets.getValue("Jfrog_Secret")>
                     RELEASE_VERSION: <+pipeline.variables.release_version>
                     IMAGE_REPO: demo-app
+                    EXPECTED_SHA256: <+pipeline.variables.expected_sha256>
                   script: |-
                     set -eu
 
-                    apk add --no-cache curl ca-certificates
+                    apk add --no-cache curl ca-certificates jq
 
                     test -n "$RELEASE_VERSION"
                     test -n "$JFROG_USER"
                     test -n "$JFROG_TOKEN"
+                    test -n "$EXPECTED_SHA256"
 
-                    echo "Verifying artifact metadata in JFrog for version $RELEASE_VERSION..."
+                    echo "Verifying JFrog artifact metadata..."
 
                     curl -fsS \
                       -u "$JFROG_USER:$JFROG_TOKEN" \
                       "$JFROG_URL/api/storage/$IMAGE_REPO/$RELEASE_VERSION" \
-                      >/dev/null
+                      -o /tmp/artifact-metadata.json
 
-                    echo "JFrog artifact verification successful."
+                    ACTUAL_SHA256=$(jq -r '.checksums.sha256 // empty' /tmp/artifact-metadata.json)
 
-              # DEPLOY TO MINIKUBE USING HELM
+                    test -n "$ACTUAL_SHA256"
+
+                    echo "$EXPECTED_SHA256  artifact" | sha256sum -c -
+
+                    test "$ACTUAL_SHA256" = "$EXPECTED_SHA256"
+
+                    echo "Artifact SHA256 verification successful."
+
+                    echo "Artifact metadata:"
+                    jq '{path, checksums}' /tmp/artifact-metadata.json
+
+                    echo "IMPORTANT: Image signature verification must also be performed using a configured trusted signing identity and signature-verification policy before deployment."
+
+              # STEP 2: DELIVER ARTIFACT
+              - id: deliver_artifact
+                name: Deliver Artifact
+                run:
+                  container:
+                    image: alpine:3.20
+                  env:
+                    RELEASE_VERSION: <+pipeline.variables.release_version>
+                    TARGET_ENV: <+pipeline.variables.target_env>
+                    JFROG_REGISTRY: trialokjeb9.jfrog.io
+                    IMAGE_REPO: demo-app
+                  script: |-
+                    set -eu
+
+                    apk add --no-cache curl
+
+                    test -n "$RELEASE_VERSION"
+                    test -n "$TARGET_ENV"
+
+                    echo "Preparing artifact delivery configuration..."
+
+                    mkdir -p /tmp/minikube-delivery
+
+                    cat <<EOF > /tmp/minikube-delivery/minikube-values.yaml
+                    image:
+                      repository: ${JFROG_REGISTRY}/${IMAGE_REPO}
+                      tag: "${RELEASE_VERSION}"
+                      pullPolicy: Always
+                    EOF
+
+                    echo "Artifact reference:"
+                    echo "${JFROG_REGISTRY}/${IMAGE_REPO}:${RELEASE_VERSION}"
+
+                    echo "Environment: $TARGET_ENV"
+
+                    echo "Helm deployment values prepared."
+
+                    echo "Minikube will pull the image from JFrog using its Kubernetes image pull credentials."
+
+              # STEP 3: DEPLOY
               - id: deploy_to_minikube
                 name: Deploy to Minikube
                 run:
@@ -236,22 +311,36 @@ pipeline:
                     set -eu
 
                     test -n "$RELEASE_VERSION"
-
-                    echo "Checking deployment prerequisites..."
+                    test -n "$TARGET_ENV"
 
                     command -v helm
                     command -v kubectl
 
                     test -d "$HELM_CHART_PATH"
 
+                    VALUES_FILE="helm/values/${TARGET_ENV}/values-override.yaml"
+
+                    test -f "$VALUES_FILE"
+
+                    echo "Checking Minikube cluster connectivity..."
+
                     kubectl cluster-info
 
-                    echo "Creating Kubernetes namespace..."
+                    echo "Preparing Kubernetes namespace..."
 
                     kubectl create namespace "$KUBE_NAMESPACE" \
                       --dry-run=client -o yaml | kubectl apply -f -
 
-                    echo "Preparing Helm values..."
+                    echo "Checking JFrog image pull secret..."
+
+                    kubectl get secret jfrog-registry-secret \
+                      -n "$KUBE_NAMESPACE" >/dev/null
+
+                    echo "Validating Helm chart..."
+
+                    helm lint "$HELM_CHART_PATH" -f "$VALUES_FILE"
+
+                    echo "Preparing deployment configuration..."
 
                     cat <<EOF > /tmp/minikube-values.yaml
                     image:
@@ -260,21 +349,27 @@ pipeline:
                       pullPolicy: Always
                     EOF
 
-                    cat /tmp/minikube-values.yaml
-
-                    echo "Deploying application to Minikube..."
+                    echo "Deploying application using Helm..."
 
                     helm upgrade --install "$HELM_RELEASE_NAME" "$HELM_CHART_PATH" \
                       --namespace "$KUBE_NAMESPACE" \
                       --set image.repository="${JFROG_REGISTRY}/${IMAGE_REPO}" \
                       --set image.tag="$RELEASE_VERSION" \
                       --set image.pullPolicy=Always \
-                      -f /tmp/minikube-values.yaml \
+                      --set imagePullSecrets[0].name=jfrog-registry-secret \
+                      -f "$VALUES_FILE" \
                       --wait \
                       --timeout 5m
 
-                    echo "Checking Kubernetes deployment..."
+                    echo "Checking deployment rollout..."
 
-                    kubectl get deployments,pods,svc -n "$KUBE_NAMESPACE"
+                    kubectl rollout status deployment/"$HELM_RELEASE_NAME" \
+                      -n "$KUBE_NAMESPACE" \
+                      --timeout=300s
+
+                    echo "Checking application Pods and Services..."
+
+                    kubectl get deployments,pods,svc \
+                      -n "$KUBE_NAMESPACE"
 
                     echo "Minikube Helm deployment completed successfully."
