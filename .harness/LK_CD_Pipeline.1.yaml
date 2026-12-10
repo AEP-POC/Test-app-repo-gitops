@@ -99,7 +99,9 @@ pipeline:
                       fi
 
                       git clone --depth 1 "$REPO_URL" /tmp/gitops-repo
-                      cp -rn /tmp/gitops-repo/. . 2>/dev/null || true
+                      echo "Cloned repo contents in /tmp/gitops-repo:"
+                      ls -la /tmp/gitops-repo
+                      cp -a /tmp/gitops-repo/. .
                     }
 
                     ensure_repo
@@ -215,7 +217,7 @@ pipeline:
                       fi
 
                       git clone "$REPO_URL" /tmp/gitops-promo
-                      cp -rn /tmp/gitops-promo/. . 2>/dev/null || true
+                      cp -a /tmp/gitops-promo/. .
                     fi
 
                     echo "Preparing promotion branch: $BRANCH_NAME"
@@ -340,7 +342,7 @@ pipeline:
                       fi
 
                       git clone --depth 1 "$REPO_URL" /tmp/gitops-deploy
-                      cp -rn /tmp/gitops-deploy/. . 2>/dev/null || true
+                      cp -a /tmp/gitops-deploy/. .
                     fi
 
                     CHART_YAML=""
