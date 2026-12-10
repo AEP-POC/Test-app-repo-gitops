@@ -88,13 +88,13 @@ pipeline:
                         apk add --no-cache git ca-certificates >/dev/null
                       fi
 
+                      export GIT_TERMINAL_PROMPT=0
                       CLEAN_TOKEN="$(printf '%s' "${GIT_TOKEN:-}" | tr -d '\r\n ')"
                       REPO_URL="https://github.com/${GITOPS_REPO}.git"
                       rm -rf /tmp/gitops-repo
 
                       if [ -n "$CLEAN_TOKEN" ]; then
-                        git -c "http.extraHeader=Authorization: Bearer ${CLEAN_TOKEN}" \
-                          clone --depth 1 "$REPO_URL" /tmp/gitops-repo
+                        git -c "http.extraHeader=Authorization: Bearer ${CLEAN_TOKEN}" clone --depth 1 "$REPO_URL" /tmp/gitops-repo
                       else
                         git clone --depth 1 "$REPO_URL" /tmp/gitops-repo
                       fi
@@ -204,13 +204,13 @@ pipeline:
                     BRANCH_NAME="release-${RELEASE_VERSION}-${TARGET_ENV}"
 
                     if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+                      export GIT_TERMINAL_PROMPT=0
                       CLEAN_TOKEN="$(printf '%s' "${GIT_TOKEN:-}" | tr -d '\r\n ')"
                       REPO_URL="https://github.com/${GITOPS_REPO}.git"
                       rm -rf /tmp/gitops-promo
 
                       if [ -n "$CLEAN_TOKEN" ]; then
-                        git -c "http.extraHeader=Authorization: Bearer ${CLEAN_TOKEN}" \
-                          clone "$REPO_URL" /tmp/gitops-promo
+                        git -c "http.extraHeader=Authorization: Bearer ${CLEAN_TOKEN}" clone "$REPO_URL" /tmp/gitops-promo
                       else
                         git clone "$REPO_URL" /tmp/gitops-promo
                       fi
@@ -330,13 +330,13 @@ pipeline:
                         apk add --no-cache git ca-certificates >/dev/null
                       fi
 
+                      export GIT_TERMINAL_PROMPT=0
                       CLEAN_TOKEN="$(printf '%s' "${GIT_TOKEN:-}" | tr -d '\r\n ')"
                       REPO_URL="https://github.com/${GITOPS_REPO}.git"
                       rm -rf /tmp/gitops-deploy
 
                       if [ -n "$CLEAN_TOKEN" ]; then
-                        git -c "http.extraHeader=Authorization: Bearer ${CLEAN_TOKEN}" \
-                          clone --depth 1 "$REPO_URL" /tmp/gitops-deploy
+                        git -c "http.extraHeader=Authorization: Bearer ${CLEAN_TOKEN}" clone --depth 1 "$REPO_URL" /tmp/gitops-deploy
                       else
                         git clone --depth 1 "$REPO_URL" /tmp/gitops-deploy
                       fi
