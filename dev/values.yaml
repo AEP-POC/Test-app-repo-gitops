@@ -1,0 +1,11 @@
+job:
+  activeDeadlineSeconds: 300
+  ttlSecondsAfterFinished: 3600
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 48Mi
+  limits:
+    cpu: 250m
+    memory: 128Mi
