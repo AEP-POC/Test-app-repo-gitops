@@ -49,11 +49,12 @@ pipeline:
                   script: |-
                     set -eu
 
-                    : "${TARGET_ENV:?TARGET_ENV is not set}"
-                    : "${RELEASE_VERSION:?RELEASE_VERSION is not set}"
+                    TARGET_ENV="${TARGET_ENV:-dev}"
+                    RELEASE_VERSION="${RELEASE_VERSION:-1.0.1-rc}"
+                    GITOPS_REPO="${GITOPS_REPO:-AEP-POC/Test-app-repo}"
 
                     echo "Release promotion request prepared."
-                    echo "Repository: ${GITOPS_REPO:-AEP-POC/Test-app-repo}"
+                    echo "Repository: $GITOPS_REPO"
                     echo "Environment: $TARGET_ENV"
                     echo "Release Version: $RELEASE_VERSION"
 
@@ -72,7 +73,7 @@ pipeline:
                   script: |-
                     set -eu
 
-                    : "${TARGET_ENV:?TARGET_ENV is not set}"
+                    TARGET_ENV="${TARGET_ENV:-dev}"
 
                     test -d helm/chart
 
@@ -140,8 +141,8 @@ pipeline:
                   script: |-
                     set -eu
 
-                    : "${RELEASE_VERSION:?RELEASE_VERSION is not set}"
-                    : "${TARGET_ENV:?TARGET_ENV is not set}"
+                    RELEASE_VERSION="${RELEASE_VERSION:-1.0.1-rc}"
+                    TARGET_ENV="${TARGET_ENV:-dev}"
 
                     BRANCH_NAME="release-${RELEASE_VERSION}-${TARGET_ENV}"
 
@@ -166,8 +167,10 @@ pipeline:
                   script: |-
                     set -eu
 
-                    : "${RELEASE_VERSION:?RELEASE_VERSION is not set}"
-                    : "${TARGET_ENV:?TARGET_ENV is not set}"
+                    RELEASE_VERSION="${RELEASE_VERSION:-1.0.1-rc}"
+                    TARGET_ENV="${TARGET_ENV:-dev}"
+                    JFROG_REGISTRY="${JFROG_REGISTRY:-trialokjeb9.jfrog.io}"
+                    IMAGE_REPO="${IMAGE_REPO:-demo-app}"
 
                     ENV_DIR="helm/values/${TARGET_ENV}"
 
@@ -194,8 +197,8 @@ pipeline:
                   script: |-
                     set -eu
 
-                    : "${RELEASE_VERSION:?RELEASE_VERSION is not set}"
-                    : "${TARGET_ENV:?TARGET_ENV is not set}"
+                    RELEASE_VERSION="${RELEASE_VERSION:-1.0.1-rc}"
+                    TARGET_ENV="${TARGET_ENV:-dev}"
 
                     BRANCH_NAME="release-${RELEASE_VERSION}-${TARGET_ENV}"
 
