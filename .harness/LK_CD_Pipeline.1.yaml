@@ -89,12 +89,6 @@ pipeline:
                       fi
 
                       CLEAN_TOKEN="$(printf '%s' "${GIT_TOKEN:-}" | tr -d '\r\n ')"
-                      if [ -z "$CLEAN_TOKEN" ]; then
-                        CLEAN_TOKEN=""
-                      elif printf '%s' "$CLEAN_TOKEN" | grep -q '<+'; then
-                        CLEAN_TOKEN=""
-                      fi
-
                       REPO_URL="https://github.com/${GITOPS_REPO}.git"
                       rm -rf /tmp/gitops-repo
 
@@ -211,12 +205,6 @@ pipeline:
 
                     if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
                       CLEAN_TOKEN="$(printf '%s' "${GIT_TOKEN:-}" | tr -d '\r\n ')"
-                      if [ -z "$CLEAN_TOKEN" ]; then
-                        CLEAN_TOKEN=""
-                      elif printf '%s' "$CLEAN_TOKEN" | grep -q '<+'; then
-                        CLEAN_TOKEN=""
-                      fi
-
                       REPO_URL="https://github.com/${GITOPS_REPO}.git"
                       rm -rf /tmp/gitops-promo
 
@@ -343,12 +331,6 @@ pipeline:
                       fi
 
                       CLEAN_TOKEN="$(printf '%s' "${GIT_TOKEN:-}" | tr -d '\r\n ')"
-                      if [ -z "$CLEAN_TOKEN" ]; then
-                        CLEAN_TOKEN=""
-                      elif printf '%s' "$CLEAN_TOKEN" | grep -q '<+'; then
-                        CLEAN_TOKEN=""
-                      fi
-
                       REPO_URL="https://github.com/${GITOPS_REPO}.git"
                       rm -rf /tmp/gitops-deploy
 
