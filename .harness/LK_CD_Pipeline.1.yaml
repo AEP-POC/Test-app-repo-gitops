@@ -89,7 +89,7 @@ pipeline:
                       fi
 
                       export GIT_TERMINAL_PROMPT=0
-                      CLEAN_TOKEN="$(printf '%s' "${GIT_TOKEN:-}" | tr -d '\r\n ')"
+                      CLEAN_TOKEN="$(printf '%s' "${GIT_TOKEN:-}" | tr -d '\r\n\t ')"
                       REPO_URL="https://github.com/${GITOPS_REPO}.git"
                       rm -rf /tmp/gitops-repo
 
@@ -207,7 +207,7 @@ pipeline:
 
                     if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
                       export GIT_TERMINAL_PROMPT=0
-                      CLEAN_TOKEN="$(printf '%s' "${GIT_TOKEN:-}" | tr -d '\r\n ')"
+                      CLEAN_TOKEN="$(printf '%s' "${GIT_TOKEN:-}" | tr -d '\r\n\t ')"
                       REPO_URL="https://github.com/${GITOPS_REPO}.git"
                       rm -rf /tmp/gitops-promo
 
@@ -286,7 +286,7 @@ pipeline:
                       apk add --no-cache curl >/dev/null
                     fi
 
-                    CLEAN_TOKEN="$(printf '%s' "${GIT_TOKEN:-}" | tr -d '\r\n ')"
+                    CLEAN_TOKEN="$(printf '%s' "${GIT_TOKEN:-}" | tr -d '\r\n\t ')"
                     if [ -z "$CLEAN_TOKEN" ]; then
                       echo "ERROR: Github_Token is empty; cannot push branch or raise PR."
                       exit 1
@@ -361,7 +361,7 @@ pipeline:
                       fi
 
                       export GIT_TERMINAL_PROMPT=0
-                      CLEAN_TOKEN="$(printf '%s' "${GIT_TOKEN:-}" | tr -d '\r\n ')"
+                      CLEAN_TOKEN="$(printf '%s' "${GIT_TOKEN:-}" | tr -d '\r\n\t ')"
                       REPO_URL="https://github.com/${GITOPS_REPO}.git"
                       rm -rf /tmp/gitops-deploy
 
