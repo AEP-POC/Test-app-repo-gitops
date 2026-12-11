@@ -161,6 +161,13 @@ pipeline:
                   container:
                     image: semgrep/semgrep:latest
                   script: semgrep scan --config auto --error .
+              - name: SAST Scan
+                id: SAST_Scan
+                sto:
+                  uses: semgrepStep
+                  with:
+                    mode: orchestration
+                    detection: auto
 
               - id: sca_scan
                 name: SCA Scan
