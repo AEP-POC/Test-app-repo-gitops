@@ -151,16 +151,10 @@ pipeline:
                   script: |-
                     set -eu
                     gitleaks detect --source . --no-git --redact
-
-              - id: sast_scan
-                name: SAST Scan
-                on-failure:
-                  errors: all
-                  action: ignore
-                run:
-                  container:
-                    image: semgrep/semgrep:latest
-                  script: semgrep scan --config auto --error .
+              - name: Secret_Scan
+                id: Secret_Scan
+                sto:
+                  uses: gitleaksStep
               - name: SAST Scan
                 id: SAST_Scan
                 sto:
