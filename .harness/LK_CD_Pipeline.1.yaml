@@ -163,6 +163,10 @@ pipeline:
                   container:
                     image: aquasec/trivy:latest
                   script: trivy fs --scanners vuln,license .
+              - name: SCA Scan
+                id: SCA_Scan
+                sto:
+                  uses: aquaTrivyStep
 
     # 3.8 DEPLOYMENT PROMOTION STAGE
     - id: deployment_promotion
