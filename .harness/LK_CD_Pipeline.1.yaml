@@ -142,15 +142,6 @@ pipeline:
                     fi
 
                     echo "Helm lint completed."
-
-              - id: secrets_scan
-                name: Secrets Scan
-                run:
-                  container:
-                    image: zricethezav/gitleaks:latest
-                  script: |-
-                    set -eu
-                    gitleaks detect --source . --no-git --redact
               - name: Secret_Scan
                 id: Secret_Scan
                 sto:
