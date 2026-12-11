@@ -153,16 +153,6 @@ pipeline:
                   with:
                     mode: orchestration
                     detection: auto
-
-              - id: sca_scan
-                name: SCA Scan
-                on-failure:
-                  errors: all
-                  action: ignore
-                run:
-                  container:
-                    image: aquasec/trivy:latest
-                  script: trivy fs --scanners vuln,license .
               - name: SCA Scan
                 id: SCA_Scan
                 sto:
