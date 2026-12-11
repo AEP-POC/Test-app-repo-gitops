@@ -15,7 +15,7 @@ pipeline:
     - name: release_version
       type: String
       description: Release candidate or release version to promote
-      value: 1.0.1-rc
+      value: 1.0.2-rc
     - name: gitops_repo
       type: String
       description: GitOps repository name
@@ -50,7 +50,7 @@ pipeline:
                     set -eu
 
                     TARGET_ENV="${TARGET_ENV:-dev}"
-                    RELEASE_VERSION="${RELEASE_VERSION:-1.0.1-rc}"
+                    RELEASE_VERSION="${RELEASE_VERSION:-1.0.2-rc}"
                     GITOPS_REPO="${GITOPS_REPO:-AEP-POC/Test-app-repo-gitops}"
 
                     echo "Release promotion request prepared."
@@ -58,105 +58,111 @@ pipeline:
                     echo "Environment: $TARGET_ENV"
                     echo "Release Version: $RELEASE_VERSION"
 
-        # GITOPS CONFIGURATION SCANNING GROUP (BETWEEN TRIGGER AND DEPLOYMENT PROMOTION)
-        - id: gitops_config_scan_group
-          name: GitOps Configuration Scanning Group
-          group:
-            steps:
-              - id: lint_and_syntax
-                name: Lint and Syntax
-                run:
-                  container:
-                    image: alpine/helm:latest
-                  env:
-                    TARGET_ENV: <+pipeline.variables.target_env>
-                    GITOPS_REPO: <+pipeline.variables.gitops_repo>
-                    GIT_TOKEN: <+secrets.getValue("Github_Token")>
-                  script: |-
-                    set -eu
+    # GITOPS CONFIGURATION SCANNING GROUP (BETWEEN TRIGGER AND DEPLOYMENT PROMOTION)
+    - id: gitops_config_scan_group
+      name: GitOps Configuration Scanning Group
+      runtime: cloud
+      platform:
+        os: linux
+        arch: amd64
+      on-failure:
+        errors: all
+        action: fail
+      steps:
+        - id: lint_and_syntax
+          name: Lint and Syntax
+          run:
+            container:
+              image: alpine/helm:latest
+            env:
+              TARGET_ENV: <+pipeline.variables.target_env>
+              GITOPS_REPO: <+pipeline.variables.gitops_repo>
+              GIT_TOKEN: <+secrets.getValue("Github_Token")>
+            script: |-
+              set -eu
 
-                    TARGET_ENV="${TARGET_ENV:-dev}"
-                    GITOPS_REPO="${GITOPS_REPO:-AEP-POC/Test-app-repo-gitops}"
-                    echo "Working directory: $(pwd)"
+              TARGET_ENV="${TARGET_ENV:-dev}"
+              GITOPS_REPO="${GITOPS_REPO:-AEP-POC/Test-app-repo-gitops}"
+              echo "Working directory: $(pwd)"
 
-                    ensure_repo() {
-                      if find . -maxdepth 4 -name 'Chart.yaml' 2>/dev/null | grep -q .; then
-                        return 0
-                      fi
+              ensure_repo() {
+                if find . -maxdepth 4 -name 'Chart.yaml' 2>/dev/null | grep -q .; then
+                  return 0
+                fi
 
-                      if ! command -v git >/dev/null 2>&1; then
-                        apk add --no-cache git ca-certificates >/dev/null
-                      fi
+                if ! command -v git >/dev/null 2>&1; then
+                  apk add --no-cache git ca-certificates >/dev/null
+                fi
 
-                      export GIT_TERMINAL_PROMPT=0
-                      CLEAN_TOKEN="$(printf '%s' "${GIT_TOKEN:-}" | tr -d '\r\n\t ')"
-                      REPO_URL="https://github.com/${GITOPS_REPO}.git"
-                      rm -rf /tmp/gitops-repo
+                export GIT_TERMINAL_PROMPT=0
+                CLEAN_TOKEN="$(printf '\%s' "${GIT_TOKEN:-}" | tr -d '\r\n\t ')"
+                REPO_URL="https://github.com/${GITOPS_REPO}.git"
+                rm -rf /tmp/gitops-repo
 
-                      if [ -n "$CLEAN_TOKEN" ]; then
-                        git config --global --unset-all "url.https://x-access-token:${CLEAN_TOKEN}@github.com/.insteadOf" 2>/dev/null || true
-                        git config --global "url.https://x-access-token:${CLEAN_TOKEN}@github.com/.insteadOf" "https://github.com/"
-                      fi
+                if [ -n "$CLEAN_TOKEN" ]; then
+                  git config --global --unset-all "url.https://x-access-token:${CLEAN_TOKEN}@github.com/.insteadOf" 2>/dev/null || true
+                  git config --global "url.https://x-access-token:${CLEAN_TOKEN}@github.com/.insteadOf" "https://github.com/"
+                fi
 
-                      git clone --depth 1 "$REPO_URL" /tmp/gitops-repo
-                      echo "Cloned repo contents in /tmp/gitops-repo:"
-                      ls -la /tmp/gitops-repo
-                      cp -a /tmp/gitops-repo/. .
-                    }
+                git clone --depth 1 "$REPO_URL" /tmp/gitops-repo
+                echo "Cloned repo contents in /tmp/gitops-repo:"
+                ls -la /tmp/gitops-repo
+                cp -a /tmp/gitops-repo/. .
+              }
 
-                    ensure_repo
+              ensure_repo
 
-                    CHART_YAML=""
-                    for path in \
-                      "${TARGET_ENV}/Chart.yaml" \
-                      "dev/Chart.yaml" \
-                      "helm/chart/Chart.yaml" \
-                      "Chart.yaml"
-                    do
-                      if [ -f "$path" ]; then
-                        CHART_YAML="$path"
-                        break
-                      fi
-                    done
+              CHART_YAML=""
+              for path in \
+                "${TARGET_ENV}/Chart.yaml" \
+                "dev/Chart.yaml" \
+                "helm/chart/Chart.yaml" \
+                "Chart.yaml"
+              do
+                if [ -f "$path" ]; then
+                  CHART_YAML="$path"
+                  break
+                fi
+              done
 
-                    if [ -z "$CHART_YAML" ]; then
-                      CHART_YAML="$(find . -maxdepth 4 -name 'Chart.yaml' 2>/dev/null | head -n 1 || true)"
-                    fi
+              if [ -z "$CHART_YAML" ]; then
+                CHART_YAML="$(find . -maxdepth 4 -name 'Chart.yaml' 2>/dev/null | head -n 1 || true)"
+              fi
 
-                    if [ -z "$CHART_YAML" ]; then
-                      echo "ERROR: Chart.yaml not found in $(pwd):"
-                      ls -la
-                      exit 1
-                    fi
+              if [ -z "$CHART_YAML" ]; then
+                echo "ERROR: Chart.yaml not found in $(pwd):"
+                ls -la
+                exit 1
+              fi
 
-                    CHART_DIR="$(dirname "$CHART_YAML")"
-                    echo "Linting Helm chart at: $CHART_DIR"
-                    helm lint "$CHART_DIR"
+              CHART_DIR="$(dirname "$CHART_YAML")"
+              echo "Linting Helm chart at: $CHART_DIR"
+              helm lint "$CHART_DIR"
 
-                    if [ -f "${TARGET_ENV}/values.yaml" ]; then
-                      echo "Linting with values file: ${TARGET_ENV}/values.yaml"
-                      helm lint "$CHART_DIR" -f "${TARGET_ENV}/values.yaml"
-                    elif [ -f "${TARGET_ENV}/values.yml" ]; then
-                      echo "Linting with values file: ${TARGET_ENV}/values.yml"
-                      helm lint "$CHART_DIR" -f "${TARGET_ENV}/values.yml"
-                    fi
+              if [ -f "${TARGET_ENV}/values.yaml" ]; then
+                echo "Linting with values file: ${TARGET_ENV}/values.yaml"
+                helm lint "$CHART_DIR" -f "${TARGET_ENV}/values.yaml"
+              elif [ -f "${TARGET_ENV}/values.yml" ]; then
+                echo "Linting with values file: ${TARGET_ENV}/values.yml"
+                helm lint "$CHART_DIR" -f "${TARGET_ENV}/values.yml"
+              fi
 
-                    echo "Helm lint completed."
-              - name: Secret_Scan
-                id: Secret_Scan
-                sto:
-                  uses: gitleaksStep
-              - name: SAST Scan
-                id: SAST_Scan
-                sto:
-                  uses: semgrepStep
-                  with:
-                    mode: orchestration
-                    detection: auto
-              - name: SCA Scan
-                id: SCA_Scan
-                sto:
-                  uses: aquaTrivyStep
+              echo "Helm lint completed."
+        - name: Secret_Scan
+          id: Secret_Scan
+          sto:
+            uses: gitleaksStep
+        - name: SAST Scan
+          id: SAST_Scan
+          sto:
+            uses: semgrepStep
+            with:
+              mode: orchestration
+              detection: auto
+        - name: SCA Scan
+          id: SCA_Scan
+          sto:
+            uses: aquaTrivyStep
 
     # 3.8 DEPLOYMENT PROMOTION STAGE
     - id: deployment_promotion
@@ -186,14 +192,14 @@ pipeline:
                   script: |-
                     set -eu
 
-                    RELEASE_VERSION="${RELEASE_VERSION:-1.0.1-rc}"
+                    RELEASE_VERSION="${RELEASE_VERSION:-1.0.2-rc}"
                     TARGET_ENV="${TARGET_ENV:-dev}"
                     GITOPS_REPO="${GITOPS_REPO:-AEP-POC/Test-app-repo-gitops}"
                     BRANCH_NAME="release-${RELEASE_VERSION}-${TARGET_ENV}"
 
                     if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
                       export GIT_TERMINAL_PROMPT=0
-                      CLEAN_TOKEN="$(printf '%s' "${GIT_TOKEN:-}" | tr -d '\r\n\t ')"
+                      CLEAN_TOKEN="$(printf '\%s' "${GIT_TOKEN:-}" | tr -d '\r\n\t ')"
                       REPO_URL="https://github.com/${GITOPS_REPO}.git"
                       rm -rf /tmp/gitops-promo
 
@@ -228,19 +234,19 @@ pipeline:
                   script: |-
                     set -eu
 
-                    RELEASE_VERSION="${RELEASE_VERSION:-1.0.1-rc}"
+                    RELEASE_VERSION="${RELEASE_VERSION:-1.0.2-rc}"
                     TARGET_ENV="${TARGET_ENV:-dev}"
                     GITOPS_REPO="${GITOPS_REPO:-AEP-POC/Test-app-repo-gitops}"
                     JFROG_REGISTRY="${JFROG_REGISTRY:-trialokjeb9.jfrog.io}"
                     IMAGE_REPO="${IMAGE_REPO:-demo-app}"
 
-                    if [ ! -f "${TARGET_ENV}/values.yaml" ] && [ ! -f "${TARGET_ENV}/values.yml" ] && ! find . -maxdepth 4 \( -name 'values.yaml' -o -name 'values.yml' \) 2>/dev/null | grep -q .; then
+                    if [ ! -f "${TARGET_ENV}/values.yaml" ] && [ ! -f "${TARGET_ENV}/values.yml" ] && ! find . -maxdepth 4 \(-name 'values.yaml' -o -name 'values.yml'\) 2>/dev/null | grep -q .; then
                       if ! command -v git >/dev/null 2>&1; then
                         apk add --no-cache git ca-certificates >/dev/null
                       fi
 
                       export GIT_TERMINAL_PROMPT=0
-                      CLEAN_TOKEN="$(printf '%s' "${GIT_TOKEN:-}" | tr -d '\r\n\t ')"
+                      CLEAN_TOKEN="$(printf '\%s' "${GIT_TOKEN:-}" | tr -d '\r\n\t ')"
                       REPO_URL="https://github.com/${GITOPS_REPO}.git"
                       rm -rf /tmp/gitops-values
 
@@ -269,7 +275,7 @@ pipeline:
                     done
 
                     if [ -z "$VALUES_FILE" ]; then
-                      VALUES_FILE="$(find . -maxdepth 4 \( -name 'values.yaml' -o -name 'values.yml' \) 2>/dev/null | head -n 1 || true)"
+                      VALUES_FILE="$(find . -maxdepth 4 \(-name 'values.yaml' -o -name 'values.yml'\) 2>/dev/null | head -n 1 || true)"
                     fi
 
                     if [ -z "$VALUES_FILE" ]; then
@@ -329,7 +335,7 @@ pipeline:
                   script: |-
                     set -eu
 
-                    RELEASE_VERSION="${RELEASE_VERSION:-1.0.1-rc}"
+                    RELEASE_VERSION="${RELEASE_VERSION:-1.0.2-rc}"
                     TARGET_ENV="${TARGET_ENV:-dev}"
                     GITOPS_REPO="${GITOPS_REPO:-AEP-POC/Test-app-repo-gitops}"
                     BRANCH_NAME="release-${RELEASE_VERSION}-${TARGET_ENV}"
@@ -339,7 +345,7 @@ pipeline:
                       apk add --no-cache curl >/dev/null
                     fi
 
-                    CLEAN_TOKEN="$(printf '%s' "${GIT_TOKEN:-}" | tr -d '\r\n\t ')"
+                    CLEAN_TOKEN="$(printf '\%s' "${GIT_TOKEN:-}" | tr -d '\r\n\t ')"
                     if [ -z "$CLEAN_TOKEN" ]; then
                       echo "ERROR: Github_Token is empty; cannot push branch or raise PR."
                       exit 1
@@ -351,7 +357,7 @@ pipeline:
 
                     git add "${TARGET_ENV}/values.yaml" "${TARGET_ENV}/values.yml" values.yaml values.yml 2>/dev/null || true
                     if ! git diff --cached --quiet; then
-                      git commit -m "Promote ${RELEASE_VERSION} to ${TARGET_ENV}"
+                      git commit -m "Promote ${RELEASE_VERSION} to${TARGET_ENV}"
                     else
                       echo "No staged changes in values file; pushing current branch state."
                     fi
@@ -363,7 +369,7 @@ pipeline:
                       -H "Authorization: Bearer ${CLEAN_TOKEN}" \
                       -H "Accept: application/vnd.github+json" \
                       "https://api.github.com/repos/${GITOPS_REPO}/pulls" \
-                      -d "{\"title\":\"Promote ${RELEASE_VERSION} (${TARGET_ENV})\",\"head\":\"${OWNER}:${BRANCH_NAME}\",\"base\":\"main\",\"body\":\"Automated release promotion for ${TARGET_ENV} (version: ${RELEASE_VERSION}).\"}")"
+                      -d "{\"title\":\"Promote ${RELEASE_VERSION} (${TARGET_ENV})\",\"head\":\"${OWNER}:${BRANCH_NAME}\",\"base\":\"main\",\"body\":\"Automated release promotion for ${TARGET_ENV} (version:${RELEASE_VERSION}).\"}")"
 
                     if [ "$HTTP_CODE" = "201" ]; then
                       echo "PR created successfully (HTTP 201):"
@@ -378,6 +384,9 @@ pipeline:
                       if printf '%s' "$OPEN_PR" | grep -q '"html_url"'; then
                         echo "An open PR already exists for ${BRANCH_NAME}; branch pushed with latest changes:"
                         printf '%s\n' "$OPEN_PR" | grep -oE '"(number|html_url|title)"[[:space:]]*:[[:space:]]*"[^"]*"|"(number)"[[:space:]]*:[[:space:]]*[0-9]+' | head -n 10
+                      elif grep -q 'No commits between' "$BODY_FILE"; then
+                        echo "No commits between main and ${BRANCH_NAME}; skipping PR creation cleanly."
+                        exit 0
                       else
                         echo "ERROR: No open PR exists, and GitHub rejected PR creation (HTTP 422). Details:"
                         cat "$BODY_FILE"
@@ -425,7 +434,7 @@ pipeline:
                     set -eu
 
                     TARGET_ENV="${TARGET_ENV:-dev}"
-                    RELEASE_VERSION="${RELEASE_VERSION:-1.0.1-rc}"
+                    RELEASE_VERSION="${RELEASE_VERSION:-1.0.2-rc}"
                     GITOPS_REPO="${GITOPS_REPO:-AEP-POC/Test-app-repo-gitops}"
                     JFROG_REGISTRY="${JFROG_REGISTRY:-trialokjeb9.jfrog.io}"
                     IMAGE_REPO="${IMAGE_REPO:-demo-app}"
@@ -437,7 +446,7 @@ pipeline:
                       fi
 
                       export GIT_TERMINAL_PROMPT=0
-                      CLEAN_TOKEN="$(printf '%s' "${GIT_TOKEN:-}" | tr -d '\r\n\t ')"
+                      CLEAN_TOKEN="$(printf '\%s' "${GIT_TOKEN:-}" | tr -d '\r\n\t ')"
                       REPO_URL="https://github.com/${GITOPS_REPO}.git"
                       rm -rf /tmp/gitops-deploy
 
@@ -490,12 +499,12 @@ pipeline:
                     done
 
                     if [ -z "$VALUES_FILE" ]; then
-                      VALUES_FILE="$(find . -maxdepth 4 \( -name 'values.yaml' -o -name 'values.yml' \) 2>/dev/null | head -n 1 || true)"
+                      VALUES_FILE="$(find . -maxdepth 4 \(-name 'values.yaml' -o -name 'values.yml'\) 2>/dev/null | head -n 1 || true)"
                     fi
 
                     if [ -n "${KUBECONFIG_B64:-}" ]; then
                       mkdir -p ~/.kube
-                      CLEAN_KC="$(printf '%s' "$KUBECONFIG_B64" | tr -d '\r\n\t ')"
+                      CLEAN_KC="$(printf '\%s' "$KUBECONFIG_B64" | tr -d '\r\n\t ')"
                       if printf '%s' "$CLEAN_KC" | base64 -d > ~/.kube/config.tmp 2>/dev/null && grep -qE 'apiVersion:|"apiVersion"' ~/.kube/config.tmp; then
                         mv ~/.kube/config.tmp ~/.kube/config
                       elif printf '%s' "$KUBECONFIG_B64" | grep -qE 'apiVersion:|"apiVersion"'; then
@@ -519,27 +528,3 @@ pipeline:
                     kubectl create namespace "$TARGET_ENV" --dry-run=client -o yaml | kubectl apply -f -
 
                     if [ -n "${JFROG_TOKEN:-}" ] && [ -n "${JFROG_USER:-}" ]; then
-                      kubectl create secret docker-registry jfrog-creds \
-                        --docker-server="$JFROG_REGISTRY" \
-                        --docker-username="$JFROG_USER" \
-                        --docker-password="$JFROG_TOKEN" \
-                        -n "$TARGET_ENV" \
-                        --dry-run=client -o yaml | kubectl apply -f -
-                    fi
-
-                    if [ -n "$VALUES_FILE" ]; then
-                      helm upgrade --install "$RELEASE_NAME" "$CHART_DIR" \
-                        --namespace "$TARGET_ENV" \
-                        -f "$VALUES_FILE" \
-                        --set "image.repository=${JFROG_REGISTRY}/${IMAGE_REPO}" \
-                        --set "image.tag=${RELEASE_VERSION}" \
-                        --wait --timeout 5m
-                    else
-                      helm upgrade --install "$RELEASE_NAME" "$CHART_DIR" \
-                        --namespace "$TARGET_ENV" \
-                        --set "image.repository=${JFROG_REGISTRY}/${IMAGE_REPO}" \
-                        --set "image.tag=${RELEASE_VERSION}" \
-                        --wait --timeout 5m
-                    fi
-
-                    kubectl get pods,svc -n "$TARGET_ENV"
