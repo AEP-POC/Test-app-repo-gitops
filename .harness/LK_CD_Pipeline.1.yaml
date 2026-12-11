@@ -133,12 +133,12 @@ pipeline:
                     echo "Linting Helm chart at: $CHART_DIR"
                     helm lint "$CHART_DIR"
 
-                    if [ -f "${TARGET_ENV}/values-override.yaml" ]; then
-                      echo "Linting with override: ${TARGET_ENV}/values-override.yaml"
-                      helm lint "$CHART_DIR" -f "${TARGET_ENV}/values-override.yaml"
-                    elif [ -f "helm/values/${TARGET_ENV}/values-override.yaml" ]; then
-                      echo "Linting with override: helm/values/${TARGET_ENV}/values-override.yaml"
-                      helm lint "$CHART_DIR" -f "helm/values/${TARGET_ENV}/values-override.yaml"
+                    if [ -f "${TARGET_ENV}/values.yml" ]; then
+                      echo "Linting with values file: ${TARGET_ENV}/values.yml"
+                      helm lint "$CHART_DIR" -f "${TARGET_ENV}/values.yml"
+                    elif [ -f "helm/values/${TARGET_ENV}/values.yml" ]; then
+                      echo "Linting with values file: helm/values/${TARGET_ENV}/values.yml"
+                      helm lint "$CHART_DIR" -f "helm/values/${TARGET_ENV}/values.yml"
                     fi
 
                     echo "Helm lint completed."
@@ -231,7 +231,7 @@ pipeline:
                 name: Update Environment Values
                 run:
                   container:
-                    image: alpine:3.20
+                    image: alpine/helm:latest
                   env:
                     RELEASE_VERSION: <+pipeline.variables.release_version>
                     TARGET_ENV: <+pipeline.variables.target_env>
@@ -246,23 +246,56 @@ pipeline:
                     IMAGE_REPO="${IMAGE_REPO:-demo-app}"
 
                     ENV_DIR="${TARGET_ENV}"
-                    OVERRIDE_FILE="${ENV_DIR}/values-override.yaml"
+                    VALUES_FILE="${ENV_DIR}/values.yml"
 
-                    mkdir -p "$ENV_DIR"
+                    if [ ! -f "$VALUES_FILE" ]; then
+                      echo "ERROR: Existing values file not found at ${VALUES_FILE}"
+                      exit 1
+                    fi
 
-                    cat <<EOF > "$OVERRIDE_FILE"
-                    image:
-                      repository: ${JFROG_REGISTRY}/${IMAGE_REPO}
-                      tag: "${RELEASE_VERSION}"
-                      pullPolicy: Always
+                    awk -v repo="${JFROG_REGISTRY}/${IMAGE_REPO}" \
+                        -v tag="${RELEASE_VERSION}" \
+                        -v ver="${RELEASE_VERSION}" \
+                        -v env_name="${TARGET_ENV}" '
+                      BEGIN { updated_repo=0; updated_tag=0; updated_ver=0; updated_env=0 }
+                      /^[[:space:]]*repository:/ && updated_repo==0 {
+                        sub(/repository:.*/, "repository: " repo)
+                        updated_repo=1
+                      }
+                      /^[[:space:]]*tag:/ && updated_tag==0 {
+                        sub(/tag:.*/, "tag: \"" tag "\"")
+                        updated_tag=1
+                      }
+                      /^[[:space:]]*version:/ && updated_ver==0 {
+                        sub(/version:.*/, "version: \"" ver "\"")
+                        updated_ver=1
+                      }
+                      /^[[:space:]]*environment:/ && updated_env==0 {
+                        sub(/environment:.*/, "environment: \"" env_name "\"")
+                        updated_env=1
+                      }
+                      { print }
+                    ' "$VALUES_FILE" > "${VALUES_FILE}.tmp" && mv "${VALUES_FILE}.tmp" "$VALUES_FILE"
 
-                    release:
-                      version: "${RELEASE_VERSION}"
-                      environment: "${TARGET_ENV}"
-                    EOF
+                    if [ -f "${ENV_DIR}/Chart.yaml" ]; then
+                      helm lint "$ENV_DIR" -f "$VALUES_FILE"
+                      helm template "demo-app-${TARGET_ENV}" "$ENV_DIR" \
+                        -f "$VALUES_FILE" \
+                        --set "image.repository=${JFROG_REGISTRY}/${IMAGE_REPO}" \
+                        --set "image.tag=${RELEASE_VERSION}" \
+                        --set "release.version=${RELEASE_VERSION}" \
+                        --set "release.environment=${TARGET_ENV}" >/dev/null
+                    else
+                      helm template "demo-app-${TARGET_ENV}" . \
+                        -f "$VALUES_FILE" \
+                        --set "image.repository=${JFROG_REGISTRY}/${IMAGE_REPO}" \
+                        --set "image.tag=${RELEASE_VERSION}" \
+                        --set "release.version=${RELEASE_VERSION}" \
+                        --set "release.environment=${TARGET_ENV}" >/dev/null
+                    fi
 
-                    echo "Updated environment values in ${OVERRIDE_FILE}:"
-                    cat "$OVERRIDE_FILE"
+                    echo "Updated ${VALUES_FILE}:"
+                    cat "$VALUES_FILE"
 
               - id: raise_pull_request
                 name: Raise Pull Request
@@ -296,11 +329,11 @@ pipeline:
                     git config user.email "harness-bot@example.com"
                     git remote set-url origin "https://x-access-token:${CLEAN_TOKEN}@github.com/${GITOPS_REPO}.git"
 
-                    git add "${TARGET_ENV}/values-override.yaml" 2>/dev/null || true
+                    git add "${TARGET_ENV}/values.yml" 2>/dev/null || true
                     if ! git diff --cached --quiet; then
                       git commit -m "Promote ${RELEASE_VERSION} to ${TARGET_ENV}"
                     else
-                      echo "No staged changes in ${TARGET_ENV}/values-override.yaml; pushing current branch state."
+                      echo "No staged changes in ${TARGET_ENV}/values.yml; pushing current branch state."
                     fi
 
                     git push -u origin "$BRANCH_NAME" --force-with-lease
@@ -399,20 +432,26 @@ pipeline:
                     CHART_DIR="$(dirname "$CHART_YAML")"
 
                     VALUES_FILE=""
-                    if [ -f "${TARGET_ENV}/values-override.yaml" ]; then
-                      VALUES_FILE="${TARGET_ENV}/values-override.yaml"
-                    elif [ -f "helm/values/${TARGET_ENV}/values-override.yaml" ]; then
-                      VALUES_FILE="helm/values/${TARGET_ENV}/values-override.yaml"
+                    if [ -f "${TARGET_ENV}/values.yml" ]; then
+                      VALUES_FILE="${TARGET_ENV}/values.yml"
+                    elif [ -f "helm/values/${TARGET_ENV}/values.yml" ]; then
+                      VALUES_FILE="helm/values/${TARGET_ENV}/values.yml"
                     fi
 
                     if [ -n "${KUBECONFIG_B64:-}" ]; then
                       mkdir -p ~/.kube
-                      if printf '%s' "$KUBECONFIG_B64" | base64 -d > ~/.kube/config 2>/dev/null; then
-                        chmod 600 ~/.kube/config
+                      CLEAN_KC="$(printf '%s' "$KUBECONFIG_B64" | tr -d '\r\n\t ')"
+                      if printf '%s' "$CLEAN_KC" | base64 -d > ~/.kube/config.tmp 2>/dev/null && grep -qE 'apiVersion:|"apiVersion"' ~/.kube/config.tmp; then
+                        mv ~/.kube/config.tmp ~/.kube/config
+                      elif printf '%s' "$KUBECONFIG_B64" | grep -qE 'apiVersion:|"apiVersion"'; then
+                        printf '%s\n' "$KUBECONFIG_B64" > ~/.kube/config
+                        rm -f ~/.kube/config.tmp
                       else
-                        printf '%s' "$KUBECONFIG_B64" > ~/.kube/config
-                        chmod 600 ~/.kube/config
+                        rm -f ~/.kube/config.tmp
+                        echo "ERROR: Minikube_Kubeconfig is neither valid base64 kubeconfig nor valid YAML/JSON kubeconfig."
+                        exit 1
                       fi
+                      chmod 600 ~/.kube/config
                     fi
 
                     if ! command -v kubectl >/dev/null 2>&1; then
