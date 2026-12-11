@@ -7,20 +7,6 @@ pipeline:
   tags:
     ai_generated: ""
 
-  variables:
-    - name: target_env
-      type: String
-      description: Target deployment environment (e.g., dev, staging, prod)
-      value: dev
-    - name: release_version
-      type: String
-      description: Release candidate or release version to promote
-      value: 1.0.2-rc
-    - name: gitops_repo
-      type: String
-      description: GitOps repository name
-      value: AEP-POC/Test-app-repo-gitops
-
   stages:
     # 3.7 RELEASE PROMOTION TRIGGER STAGE
     - id: release_promotion_trigger
@@ -43,14 +29,14 @@ pipeline:
                   container:
                     image: alpine:3.20
                   env:
-                    TARGET_ENV: <+pipeline.variables.target_env>
-                    RELEASE_VERSION: <+pipeline.variables.release_version>
-                    GITOPS_REPO: <+pipeline.variables.gitops_repo>
+                    TARGET_ENV: dev
+                    RELEASE_VERSION: 1.0.3-rc
+                    GITOPS_REPO: AEP-POC/Test-app-repo-gitops
                   script: |-
                     set -eu
 
                     TARGET_ENV="${TARGET_ENV:-dev}"
-                    RELEASE_VERSION="${RELEASE_VERSION:-1.0.2-rc}"
+                    RELEASE_VERSION="${RELEASE_VERSION:-1.0.3-rc}"
                     GITOPS_REPO="${GITOPS_REPO:-AEP-POC/Test-app-repo-gitops}"
 
                     echo "Release promotion request prepared."
@@ -75,8 +61,8 @@ pipeline:
             container:
               image: alpine/helm:latest
             env:
-              TARGET_ENV: <+pipeline.variables.target_env>
-              GITOPS_REPO: <+pipeline.variables.gitops_repo>
+              TARGET_ENV: dev
+              GITOPS_REPO: AEP-POC/Test-app-repo-gitops
               GIT_TOKEN: <+secrets.getValue("Github_Token")>
             script: |-
               set -eu
@@ -185,14 +171,14 @@ pipeline:
                   container:
                     image: alpine/git:latest
                   env:
-                    RELEASE_VERSION: <+pipeline.variables.release_version>
-                    TARGET_ENV: <+pipeline.variables.target_env>
-                    GITOPS_REPO: <+pipeline.variables.gitops_repo>
+                    RELEASE_VERSION: 1.0.3-rc
+                    TARGET_ENV: dev
+                    GITOPS_REPO: AEP-POC/Test-app-repo-gitops
                     GIT_TOKEN: <+secrets.getValue("Github_Token")>
                   script: |-
                     set -eu
 
-                    RELEASE_VERSION="${RELEASE_VERSION:-1.0.2-rc}"
+                    RELEASE_VERSION="${RELEASE_VERSION:-1.0.3-rc}"
                     TARGET_ENV="${TARGET_ENV:-dev}"
                     GITOPS_REPO="${GITOPS_REPO:-AEP-POC/Test-app-repo-gitops}"
                     BRANCH_NAME="release-${RELEASE_VERSION}-${TARGET_ENV}"
@@ -225,16 +211,16 @@ pipeline:
                   container:
                     image: alpine/helm:latest
                   env:
-                    RELEASE_VERSION: <+pipeline.variables.release_version>
-                    TARGET_ENV: <+pipeline.variables.target_env>
-                    GITOPS_REPO: <+pipeline.variables.gitops_repo>
+                    RELEASE_VERSION: 1.0.3-rc
+                    TARGET_ENV: dev
+                    GITOPS_REPO: AEP-POC/Test-app-repo-gitops
                     GIT_TOKEN: <+secrets.getValue("Github_Token")>
                     JFROG_REGISTRY: trialokjeb9.jfrog.io
                     IMAGE_REPO: demo-app
                   script: |-
                     set -eu
 
-                    RELEASE_VERSION="${RELEASE_VERSION:-1.0.2-rc}"
+                    RELEASE_VERSION="${RELEASE_VERSION:-1.0.3-rc}"
                     TARGET_ENV="${TARGET_ENV:-dev}"
                     GITOPS_REPO="${GITOPS_REPO:-AEP-POC/Test-app-repo-gitops}"
                     JFROG_REGISTRY="${JFROG_REGISTRY:-trialokjeb9.jfrog.io}"
@@ -328,14 +314,14 @@ pipeline:
                   container:
                     image: alpine/git:latest
                   env:
-                    RELEASE_VERSION: <+pipeline.variables.release_version>
-                    TARGET_ENV: <+pipeline.variables.target_env>
-                    GITOPS_REPO: <+pipeline.variables.gitops_repo>
+                    RELEASE_VERSION: 1.0.3-rc
+                    TARGET_ENV: dev
+                    GITOPS_REPO: AEP-POC/Test-app-repo-gitops
                     GIT_TOKEN: <+secrets.getValue("Github_Token")>
                   script: |-
                     set -eu
 
-                    RELEASE_VERSION="${RELEASE_VERSION:-1.0.2-rc}"
+                    RELEASE_VERSION="${RELEASE_VERSION:-1.0.3-rc}"
                     TARGET_ENV="${TARGET_ENV:-dev}"
                     GITOPS_REPO="${GITOPS_REPO:-AEP-POC/Test-app-repo-gitops}"
                     BRANCH_NAME="release-${RELEASE_VERSION}-${TARGET_ENV}"
@@ -351,8 +337,23 @@ pipeline:
                       exit 1
                     fi
 
+                    echo "Token length: ${#CLEAN_TOKEN}"
+                    USER_HTTP="$(curl -sS -o /dev/null -w "%{http_code}" \
+                      -H "Authorization: Bearer ${CLEAN_TOKEN}" \
+                      -H "Accept: application/vnd.github+json" \
+                      https://api.github.com/user || true)"
+                    echo "GitHub /user HTTP: ${USER_HTTP}"
+
+                    if [ "$USER_HTTP" != "200" ]; then
+                      echo "ERROR: GitHub token authentication failed (HTTP ${USER_HTTP}). Check Harness secret Github_Token scope/value and token scopes."
+                      exit 1
+                    fi
+
                     git config user.name "harness-bot"
                     git config user.email "harness-bot@example.com"
+                    git config --global --unset-all "url.https://github.com/.insteadOf" 2>/dev/null || true
+                    git config --local --unset-all "url.https://github.com/.insteadOf" 2>/dev/null || true
+                    git config --local credential.helper ""
                     git remote set-url origin "https://x-access-token:${CLEAN_TOKEN}@github.com/${GITOPS_REPO}.git"
 
                     git add "${TARGET_ENV}/values.yaml" "${TARGET_ENV}/values.yml" values.yaml values.yml 2>/dev/null || true
@@ -421,9 +422,9 @@ pipeline:
                   container:
                     image: alpine/helm:latest
                   env:
-                    TARGET_ENV: <+pipeline.variables.target_env>
-                    RELEASE_VERSION: <+pipeline.variables.release_version>
-                    GITOPS_REPO: <+pipeline.variables.gitops_repo>
+                    TARGET_ENV: dev
+                    RELEASE_VERSION: 1.0.3-rc
+                    GITOPS_REPO: AEP-POC/Test-app-repo-gitops
                     GIT_TOKEN: <+secrets.getValue("Github_Token")>
                     JFROG_REGISTRY: trialokjeb9.jfrog.io
                     IMAGE_REPO: demo-app
@@ -434,7 +435,7 @@ pipeline:
                     set -eu
 
                     TARGET_ENV="${TARGET_ENV:-dev}"
-                    RELEASE_VERSION="${RELEASE_VERSION:-1.0.2-rc}"
+                    RELEASE_VERSION="${RELEASE_VERSION:-1.0.3-rc}"
                     GITOPS_REPO="${GITOPS_REPO:-AEP-POC/Test-app-repo-gitops}"
                     JFROG_REGISTRY="${JFROG_REGISTRY:-trialokjeb9.jfrog.io}"
                     IMAGE_REPO="${IMAGE_REPO:-demo-app}"
@@ -528,3 +529,17 @@ pipeline:
                     kubectl create namespace "$TARGET_ENV" --dry-run=client -o yaml | kubectl apply -f -
 
                     if [ -n "${JFROG_TOKEN:-}" ] && [ -n "${JFROG_USER:-}" ]; then
+                      kubectl create secret docker-registry jfrog-registry-secret \
+                        --namespace "$TARGET_ENV" \
+                        --docker-server="$JFROG_REGISTRY" \
+                        --docker-username="$JFROG_USER" \
+                        --docker-password="$JFROG_TOKEN" \
+                        --dry-run=client -o yaml | kubectl apply -f -
+                    fi
+
+                    FULL_IMAGE="${JFROG_REGISTRY}/${IMAGE_REPO}"
+
+                    if [ -n "$VALUES_FILE" ]; then
+                      helm upgrade --install "$RELEASE_NAME" "$CHART_DIR" \
+                        --namespace "$TARGET_ENV" \
+                        -f "$VALUES_FILE"
