@@ -1,7 +1,6 @@
 apiVersion: v2
-name: Test-app
-description: Run the Test App To-Do console application as a Kubernetes Job
+name: todo-app
+description: Helm chart for the Java Spring Boot To-Do web application
 type: application
 version: 0.1.0
 appVersion: "1.0.0"
-kubeVersion: ">=1.25.0-0"

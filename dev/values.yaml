@@ -1,35 +1,22 @@
-#################
+replicaCount: 1
+
 image:
-  repository: test-app
-  tag: ""
-  digest: ""
-  pullPolicy: IfNotPresent
-  pullSecrets: []
+  repository: todo-app
+  tag: "v1"
+  pullPolicy: Never
 
-job:
-  ttlSecondsAfterFinished: 86400
+service:
+  type: NodePort
+  port: 8080
+  targetPort: 8080
+  nodePort: 30080
 
-podAnnotations: {}
-podLabels: {}
-
-podSecurityContext:
-  runAsNonRoot: true
-  runAsUser: 10001
-  runAsGroup: 10001
-  seccompProfile:
-    type: RuntimeDefault
-
-containerSecurityContext:
-  allowPrivilegeEscalation: false
-  capabilities:
-    drop:
-      - ALL
-  readOnlyRootFilesystem: true
+containerPort: 8080
 
 resources:
   requests:
-    cpu: 50m
-    memory: 64Mi
-  limits:
-    cpu: 250m
+    cpu: 100m
     memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
